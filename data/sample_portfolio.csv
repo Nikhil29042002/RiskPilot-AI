@@ -1,0 +1,5 @@
+ticker,quantity,price,sector
+ALPHA,120,145.0,Technology
+BETA,180,82.0,Financials
+GAMMA,100,105.0,Healthcare
+DELTA,150,64.0,Energy

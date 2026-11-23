@@ -1,0 +1,11 @@
+.venv/
+.venv312/
+.venv311/
+.python/
+.uv-cache/
+.hf-cache/
+__pycache__/
+.pytest_cache/
+.env
+*.pyc
+*.db
