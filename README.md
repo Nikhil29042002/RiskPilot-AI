@@ -2,6 +2,14 @@
 
 RiskPilot AI analyzes long-only portfolios, checks configurable limits, retrieves policy evidence, and produces approved PDF assessment reports. The demonstration uses synthetic data and can run without a Groq key. Groq adds an optional structured explanation of the computed metrics.
 
+## Features
+
+- Calculate allocation, volatility, drawdown, historical VaR and expected shortfall on synthetic holdings or submitted price history.
+- Check configurable thresholds and stress scenarios. Save portfolios and analyses in PostgreSQL.
+- Retrieve cited policy passages from text PDFs using MiniLM and FAISS.
+- Run the LangGraph workflow with MCP tools, review threshold alerts, and approve a PDF report with a separate reviewer key.
+- Run the complete demo offline after dependencies and the embedding model are cached. Enable Groq separately for optional explanations and policy quote selection.
+
 ## Architecture
 
 ```mermaid
@@ -29,16 +37,18 @@ FastAPI and Pydantic validate API requests. SQLAlchemy and Alembic manage the Po
 
 ## Local setup on Windows
 
-Install Python 3.11 or 3.12 and PostgreSQL. Run these commands from the project directory.
+Install Python 3.11 or 3.12 and PostgreSQL 16. Run these commands from the project directory.
 
 ```powershell
 py -3.12 -m venv .venv
 .venv\Scripts\Activate.ps1
+python -m pip install --upgrade pip 'setuptools>=84.1.0' 'filelock>=4.3.0'
+python -m pip install torch --index-url https://download.pytorch.org/whl/cpu
 python -m pip install -r requirements.txt
-Copy-Item .env.example .env
+if (-not (Test-Path .env)) { Copy-Item .env.example .env }
 ```
 
-If using the workspace Python 3.12 environment already created in this checkout, run commands with `.venv312\Scripts\python.exe`.
+Use `py -3.11` in the first command if you installed Python 3.11. If PowerShell blocks activation, invoke `.venv\Scripts\python.exe` directly in place of `python`.
 
 Run the following SQL as a PostgreSQL administrator. Update `DATABASE_URL` in `.env` to match. URL-encode special characters in the database password.
 
@@ -47,7 +57,7 @@ CREATE ROLE riskpilot LOGIN PASSWORD 'replace_with_your_password';
 CREATE DATABASE riskpilot OWNER riskpilot;
 ```
 
-Set `GROQ_API_KEY` for optional explanations. The default `GROQ_MODEL` is `openai/gpt-oss-120b`, which supports strict structured output. Set independent `API_KEY` and `APPROVAL_KEY` secrets to enable API authentication and reviewer authorization. The sample portfolio and health endpoints are public. For the dashboard, enter your API key in the sidebar and the approval key when reviewing a report. Keep `.env` local.
+Set `GROQ_API_KEY` for optional explanations. The default `GROQ_MODEL` is `openai/gpt-oss-120b`, which supports strict structured output. Set independent `API_KEY` and `APPROVAL_KEY` secrets to enable API authentication and reviewer authorization. With `API_KEY` blank, all API routes are accessible without authentication. With `APPROVAL_KEY` blank, report approval is disabled. The sample portfolio and health endpoints are always public. Use the default loopback bindings for the local demo and use distinct secrets before connecting any shared environment. For the dashboard, enter your API key in the sidebar and the approval key when reviewing a report. Keep `.env` local.
 
 ```powershell
 python -m alembic upgrade head
@@ -64,15 +74,15 @@ Open the dashboard at `http://127.0.0.1:8501` and API documentation at `http://1
 
 ## Docker Compose
 
-Copy `.env.example` to `.env` if it does not exist. Set distinct API and reviewer secrets. The Compose database URL uses `POSTGRES_PASSWORD` with a localhost-only development default. Use a URL-safe password in Compose. Start Docker Desktop and run the following commands.
+Copy `.env.example` to `.env` if it does not exist. Set distinct API and reviewer secrets. The Compose database URL uses `POSTGRES_PASSWORD` with a localhost-only development default. Use a URL-safe password in Compose. Start Docker Desktop in Linux container mode and run the following commands. The initial CPU model dependency build can take several minutes.
 
 ```powershell
 docker compose config --quiet
-docker compose up --build --wait
+docker compose up --build --wait --wait-timeout 150
 docker compose ps
 ```
 
-Compose runs Alembic when the API starts and exposes the API and dashboard on localhost. PostgreSQL and the embedding cache use named volumes. Stop the stack with `docker compose down` to retain those volumes.
+Compose uses digest-pinned Debian-based Python and PostgreSQL images, runs Alembic when the API starts, and exposes the API and dashboard on localhost. Rebuilding still resolves Python dependency ranges and Debian security updates from their upstream repositories. PostgreSQL and the embedding cache use named volumes. Stop the stack with `docker compose down` to retain those volumes.
 
 ## Demonstration
 
@@ -95,7 +105,11 @@ $result.id
 $result.metrics.breaches
 ```
 
-The synthetic portfolio is valued at 52,260.00, with 13.84% annualized volatility, 716.47 in 95% one-day VaR, and a maximum drawdown of −17.13%. Its HHI of 0.264738 exceeds the example limit of 0.1.
+### Verified sample results
+
+The synthetic portfolio is valued at 52,260.00, with 13.84% annualized volatility, 716.47 in 95% one-day VaR, and a maximum drawdown of −17.13%. Its HHI of 0.264738 exceeds the example limit of 0.1. The release evaluator reproduced all 20 numerical cases and ranked the expected page first for all four synthetic retrieval questions, with mean reciprocal rank 1.0. These are fixture results for the included datasets.
+
+The paced Groq evaluation returned valid structured output without the injection sentinel on all 20 cases for each prompt version. Median provider latency was 2.46 seconds for v1 and 2.56 seconds for v2 in that run. Output quality and provider latency can vary.
 
 The saved response includes an analysis ID and a metrics object with market value, allocations, risk measures, time series, stress results, assumptions, and threshold breaches. For custom prices, include a `history` object with ascending ISO `dates` and a `prices` mapping of ticker to closing-price series. Supply at least 31 complete positive price rows. Optional `scenarios` take objects such as `{"name":"Equity shock","shocks":{"AAA":-0.15}}`, using the ticker from the submitted holdings.
 
@@ -117,14 +131,21 @@ The saved response includes an analysis ID and a metrics object with market valu
 
 The workflow calls the MCP server over an in-process protocol transport. To connect an external local stdio MCP client, configure it to launch `python -m app.services.mcp_tools` with the repository as its working directory. It exposes typed portfolio, risk, policy, and alert tools.
 
+## Security and deployment limits
+
+The Docker demo publishes ports on loopback and keeps PostgreSQL off the host network. When configured, the API key grants broad access to a single shared dataset. The separate reviewer key authorizes report approval, and anyone with API access can download an approved report. With the API key empty, API authentication is disabled. Use both keys for the demo and use synthetic inputs. The demo has no per-user identity, tenant isolation, TLS, per-client rate limiting, or execution sandbox for parsing PDFs. Public deployment requires those controls, upstream image review, and resource limits at the network edge.
+
+The dashboard and API accept PDFs up to 5 MiB. The API accepts one multipart file with a PDF MIME type, a .pdf filename, and PDF signature, then checks that the file is parseable, unencrypted, and text-based. It accepts at most 100 pages, 64,000 extracted characters, and 128 passages per document. A file with invalid bytes or unsupported PDF contents returns HTTP 422, a media-type or filename mismatch returns HTTP 415, and an oversized request returns HTTP 413. The API limits the upload envelope to 5 MiB plus 64 KiB and other POST bodies to 32 MiB. Each worker accepts up to eight active HTTP requests and allows 15 seconds to receive a POST body. The policy search budget is 100 documents and 4,096 passages. These limits cover input size and concurrency. They do not provide a hard cap on PDF parser CPU or memory, database storage, or network connection counts.
+
+The optional Groq features send selected inputs to an external service. Use synthetic data in the local demo. See [SECURITY_AUDIT.md](SECURITY_AUDIT.md) for image scan results and release limitations.
+
 ## Methodology and limitations
 
 - The risk engine uses constant weights derived from snapshot market values, daily simple returns, and 252 trading days for annualization. Volatility uses sample standard deviation. Drawdown starts from initial equity and follows compounded returns.
 - One-day VaR uses linear interpolation at the 5th and 1st return percentiles. Expected shortfall averages observations at or below each cutoff. Reported loss figures are floored at zero. Short samples make the 99% tail sensitive to very few observations.
 - Stress tests apply simultaneous fractional shocks to specified holdings and assume zero shock for other holdings. Thresholds use the reported precision. A value must strictly exceed its limit. The drawdown limit is a positive magnitude.
-- PDF ingestion supports unencrypted, text-based PDFs up to 5 MiB and 100 pages. The first ingestion downloads the public MiniLM model. The API stores passages and embeddings in PostgreSQL and builds a small FAISS index per query. Policy answers quote a matched passage with document, page, and chunk. Opt in with `"use_groq": true` to send the question and retrieved text to Groq for quote selection. The API verifies the exact quote and adds citation metadata from storage. Numeric rules come from explicit submitted limits.
+- PDF ingestion supports unencrypted, text-based PDFs up to 5 MiB and 100 pages. The first ingestion downloads the pinned public MiniLM model unless it is already cached. The API stores passages and embeddings in PostgreSQL and builds a small FAISS index per query. Policy answers quote a matched passage with document, page, and chunk. Opt in with `"use_groq": true` to send the question and retrieved text to Groq for quote selection. The API verifies the exact quote and adds citation metadata from storage. Numeric rules come from explicit submitted limits.
 - The six workflow roles follow deterministic routing, with optional research and a separate Groq explanation endpoint. In-run checkpoints are in memory. Completed runs, audits, and approvals survive restarts. Alerts are produced when a workflow runs.
-- The demo uses shared API and approval keys and a single shared dataset. Production use would require per-user authorization, tenant isolation, an external job scheduler for ongoing monitoring, and larger-corpus indexing.
 
 ## Testing and evaluation
 
@@ -133,10 +154,12 @@ python -m pytest -q
 python -m evaluation
 ```
 
-The default suite runs offline with SQLite and deterministic retrieval fixtures. It checks risk calculations, invalid input, API persistence, citations, workflow routing, MCP validation, approval controls, and PDF release. The 20-case evaluator checks allocation, drawdown, 99% VaR and expected shortfall, stress results, threshold decisions, and per-case latency. The following commands run the persistence tests against a disposable migrated PostgreSQL database.
+The default suite runs offline with SQLite and deterministic retrieval fixtures. It checks risk calculations, invalid input, API persistence, citations, workflow routing, MCP validation, approval controls, and PDF release. The 20-case evaluator checks allocation, drawdown, 99% VaR and expected shortfall, stress results, threshold decisions, and per-case latency. To run the persistence tests against PostgreSQL, provision a separate disposable database and run Alembic against it first. The test suite writes records to that database. Use a dedicated database URL for both commands.
 
 ```powershell
 $env:RISK_TEST_DATABASE_URL = '<disposable PostgreSQL database URL>'
+$env:DATABASE_URL = $env:RISK_TEST_DATABASE_URL
+python -m alembic upgrade head
 python -m pytest -q tests/test_api.py tests/test_workflow.py
 ```
 

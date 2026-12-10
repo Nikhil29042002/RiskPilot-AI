@@ -1,5 +1,7 @@
 ﻿# RiskPilot AI project status
 
+This page records the implementation milestones. See [SECURITY_AUDIT.md](SECURITY_AUDIT.md) for the portfolio release verification and current security findings.
+
 ## Implementation checklist
 
 - [x] Day 1 · Python 3.11 and 3.12 environments, synthetic data, deterministic risk calculations, price-history input, FastAPI, and Groq configuration.
@@ -12,7 +14,6 @@
 
 ## Verification
 
-- Windows virtual environments are available under `.venv311` and `.venv312`. The original Python 3.14 environment remains available.
 - The suite passed 41 tests on both Python 3.11.18 and 3.12.16.
 - The numerical evaluator passed all 20 cases. MiniLM and FAISS ranked the expected page first on all four synthetic queries, with mean reciprocal rank 1.0.
 - Streamlit loaded the synthetic portfolio and saved and displayed an analysis against the running Compose API.
@@ -23,6 +24,6 @@
 
 ## Remaining verification and scope
 
-- Live Groq execution and comparison of the two prompts require `GROQ_API_KEY`. Offline tests cover prompt formatting and rejection of fabricated policy quotes.
-- The GitHub Actions workflow is provided in the workspace. No CI run or remote deployment has been triggered.
+- Live Groq execution and comparison of the two prompts use `GROQ_API_KEY`. Offline tests cover prompt formatting and rejection of fabricated policy quotes.
+- The GitHub Actions workflow runs tests on pushes and pull requests. It does not deploy the application.
 - The MVP uses in-memory workflow checkpoints, a shared dataset and API key, manual workflow-triggered monitoring, and text-based PDF extraction. Its limits and configuration are documented in the README.

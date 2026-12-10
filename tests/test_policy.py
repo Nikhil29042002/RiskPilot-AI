@@ -35,3 +35,23 @@ def test_pdf_upload_and_citations(monkeypatch):
             "document_id": upload.json()["id"], "document": "policy.pdf", "page": 2,
             "chunk": 1, "text": answer["answer"],
         }]
+
+
+def test_upload_limits_and_media_type(monkeypatch):
+    def unexpected_embedding(texts):
+        raise AssertionError("Rejected uploads must not reach the embedding model")
+
+    monkeypatch.setattr(api, "embed", unexpected_embedding)
+    path = "/api/v1/policy/documents"
+    pdf = b"%PDF-1.4\ninvalid"
+    with TestClient(app) as client:
+        assert client.post(path, json={}).status_code == 415
+        assert client.post(path, files={"file": ("policy.pdf", pdf, "text/plain")}).status_code == 415
+        assert client.post(path, files={"file": ("policy.txt", pdf, "application/pdf")}).status_code == 415
+        assert client.post(path, files={"file": ("policy.pdf", pdf, "application/pdf")}).status_code == 422
+        assert client.post(path, files=[
+            ("file", ("first.pdf", pdf, "application/pdf")),
+            ("file", ("second.pdf", pdf, "application/pdf")),
+        ]).status_code == 400
+        oversized = pdf.ljust(policy.MAX_PDF_BYTES + 1, b" ")
+        assert client.post(path, files={"file": ("policy.pdf", oversized)}).status_code == 413

@@ -7,6 +7,12 @@ from pydantic import BaseModel, Field
 
 MAX_PDF_BYTES = 5 * 1024 * 1024
 MAX_PAGES = 100
+MAX_EXTRACTED_CHARS = 64_000
+MAX_EXTRACTED_CHUNKS = 128
+
+
+class PolicyPDFError(ValueError):
+    pass
 
 
 class Passage(BaseModel):
@@ -26,26 +32,33 @@ def extract_pdf(data: bytes) -> list[dict]:
     from pypdf import PdfReader
 
     if len(data) > MAX_PDF_BYTES or not data.startswith(b"%PDF-"):
-        raise ValueError("Upload a PDF no larger than 5 MiB")
+        raise PolicyPDFError("Upload a PDF no larger than 5 MiB")
     try:
         reader = PdfReader(BytesIO(data))
         if reader.is_encrypted or len(reader.pages) > MAX_PAGES:
-            raise ValueError("PDF must be unencrypted and contain at most 100 pages")
+            raise PolicyPDFError("PDF must be unencrypted and contain at most 100 pages")
         chunks = []
+        extracted_chars = 0
         for page_number, page in enumerate(reader.pages, start=1):
-            words = (page.extract_text() or "").split()
+            text = page.extract_text() or ""
+            extracted_chars += len(text)
+            if extracted_chars > MAX_EXTRACTED_CHARS:
+                raise PolicyPDFError("PDF exceeds the extracted text limit")
+            words = text.split()
             if len(words) > 10000:
-                raise ValueError("PDF page exceeds the text limit")
+                raise PolicyPDFError("PDF page exceeds the text limit")
             for chunk_number, start in enumerate(range(0, len(words), 160), start=1):
+                if len(chunks) >= MAX_EXTRACTED_CHUNKS:
+                    raise PolicyPDFError("PDF exceeds the extracted passage limit")
                 chunks.append(dict(page=page_number, chunk=chunk_number, text=" ".join(words[start:start + 200])))
                 if start + 200 >= len(words):
                     break
-    except ValueError:
+    except PolicyPDFError:
         raise
     except Exception as exc:
-        raise ValueError("PDF could not be parsed") from exc
+        raise PolicyPDFError("PDF could not be parsed") from exc
     if not chunks:
-        raise ValueError("PDF contains no extractable text")
+        raise PolicyPDFError("PDF contains no extractable text")
     return chunks
 
 

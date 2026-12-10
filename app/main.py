@@ -6,6 +6,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from sqlalchemy.exc import SQLAlchemyError
 from app.api.auth import authorize
+from app.api.limits import RequestLimits
 from app.api.routes import router
 from app.api.policy import router as policy_router
 from app.api.workflow import router as workflow_router
@@ -21,6 +22,7 @@ async def lifespan(app: FastAPI):
     yield
 
 app = FastAPI(title="RiskPilot AI", version="0.2.0", lifespan=lifespan)
+app.add_middleware(RequestLimits)
 app.include_router(router)
 app.include_router(policy_router, dependencies=[Depends(authorize)])
 app.include_router(workflow_router, dependencies=[Depends(authorize)])

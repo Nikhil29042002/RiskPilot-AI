@@ -9,7 +9,7 @@ st.set_page_config(page_title="RiskPilot AI", layout="wide")
 st.title("RiskPilot AI")
 
 api_url = os.getenv("RISK_API_URL", "http://127.0.0.1:8000").rstrip("/") + "/api/v1"
-api_key = st.sidebar.text_input("API key", type="password", value=os.getenv("API_KEY", ""))
+api_key = st.sidebar.text_input("API key", type="password")
 
 
 def api(method, path, **kwargs):
@@ -44,6 +44,7 @@ with portfolio_tab:
             if not isinstance(payload, dict):
                 raise ValueError
         except ValueError:
+            payload = None
             st.error("Enter a JSON object containing the portfolio.")
     if st.button("Analyze and save", disabled=payload is None):
         saved = api("POST", "/risk/analyze-and-save", json=payload)
@@ -97,7 +98,7 @@ with portfolio_tab:
 with policy_tab:
     file = st.file_uploader("Upload a policy PDF", type="pdf")
     if st.button("Ingest PDF", disabled=file is None):
-        document = api("POST", "/policy/documents", files={"file": (file.name, file.getvalue(), "application/pdf")})
+        document = api("POST", "/policy/documents", files={"file": (file.name, file, "application/pdf")})
         if document:
             st.success(f"Indexed {document['chunks']} chunks from {document['document']}.")
     question = st.text_input("Ask about an uploaded policy", max_chars=1000)
